@@ -3,8 +3,10 @@ import json
 import re
 import threading
 from datetime import datetime
-from flask import Flask, render_template_string, jsonify, request
+from flask import Flask, render_template_string, jsonify, request, Response
 from collections import defaultdict
+import csv
+import io
 
 # ── config ──────────────────────────────────────────
 PORT      = "COM10"   # change to your port e.g. COM4, /dev/ttyUSB0
@@ -149,6 +151,15 @@ DASHBOARD_HTML = r"""<!DOCTYPE html>
   .toast{position:fixed;bottom:28px;right:28px;background:#2e2050;color:#fff;padding:12px 20px;border-radius:12px;font-size:13px;opacity:0;transform:translateY(12px);transition:all 0.3s ease;pointer-events:none;z-index:100;}
   .toast.show{opacity:1;transform:translateY(0);}
   @media(max-width:640px){.card{padding:28px 22px 36px;}.log-panel,.weekly-panel{grid-template-columns:1fr;}.form-grid{grid-template-columns:1fr;}.btn-add{grid-column:span 1;}}
+  .export-bar{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:12px;background:rgba(255,255,255,0.4);border:1px solid rgba(255,255,255,0.7);border-radius:14px;padding:14px 20px;margin-bottom:28px;}
+  .export-bar-left{font-size:13px;color:var(--text-muted);}
+  .export-bar-left strong{color:var(--text-body);font-weight:500;}
+  .export-btn-group{display:flex;gap:8px;flex-wrap:wrap;}
+  .btn-export{display:inline-flex;align-items:center;gap:6px;padding:8px 18px;border-radius:20px;font-family:var(--font-body);font-size:12px;font-weight:500;cursor:pointer;transition:all 0.2s ease;border:none;}
+  .btn-export-all{background:linear-gradient(135deg,#a78bfa,#c4b5fd);color:#fff;}
+  .btn-export-all:hover{transform:translateY(-1px);box-shadow:0 6px 20px rgba(167,139,250,0.4);}
+  .btn-export-week{background:rgba(255,255,255,0.7);color:var(--text-body);border:1.5px solid rgba(167,139,250,0.35)!important;}
+  .btn-export-week:hover{background:#a78bfa;color:#fff;border-color:#a78bfa!important;transform:translateY(-1px);}
 </style>
 </head>
 <body>
@@ -183,6 +194,22 @@ DASHBOARD_HTML = r"""<!DOCTYPE html>
       <div class="stat-value" id="statLast" style="color:var(--text-muted)">—</div>
       <div class="stat-sub" id="statLastTime">waiting&hellip;</div>
     </div>
+  </div>
+
+  <div class="export-bar">
+      <div class="export-bar-left">&#8659;&nbsp; Export mood data as <strong>CSV</strong></div>
+      <div class="export-btn-group">
+        <label class="btn-export" style="background:rgba(96,165,250,0.15);color:#60a5fa;border:1.5px solid rgba(96,165,250,0.3)!important;cursor:pointer;">
+          &#8657;&nbsp;Import CSV
+          <input type="file" accept=".csv" onchange="importCSV(this)" style="display:none;">
+        </label>
+        <button class="btn-export btn-export-week" onclick="exportCSV('week')">&#128197;&nbsp;This Week</button>
+        <button class="btn-export btn-export-all" onclick="exportCSV('all')">&#8659;&nbsp;All Data</button>
+        <button class="btn-export" onclick="clearAllEntries()"
+          style="background:rgba(248,113,113,0.15);color:#f87171;border:1.5px solid rgba(248,113,113,0.3)!important;">
+          &#128465;&nbsp;Clear All
+        </button>
+      </div>
   </div>
 
   <div class="chart-wrapper">
@@ -244,6 +271,28 @@ DASHBOARD_HTML = r"""<!DOCTYPE html>
         </div>
         <button class="btn-add" onclick="addManualEntry()">+ Add</button>
       </div>
+    </div>
+  </div>
+
+  <!-- AI INSIGHTS -->
+  <hr class="section-divider">
+  <div class="section-heading">AI <em>Insights</em></div>
+  <div class="section-sub">Powered by Llama &middot; analyses your recent mood patterns</div>
+  <div class="chart-wrapper" id="insightPanel">
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:14px;">
+      <div class="chart-title" style="margin:0;">Pattern Analysis</div>
+      <button onclick="fetchInsights()" id="insightBtn" style="
+        padding:7px 18px;border-radius:20px;
+        border:1.5px solid rgba(167,139,250,0.45);
+        background:linear-gradient(135deg,rgba(167,139,250,0.15),rgba(196,181,253,0.15));
+        color:var(--text-body);font-family:var(--font-body);
+        font-size:12px;font-weight:500;cursor:pointer;
+        transition:all 0.2s ease;">
+        ✦ Generate Insights
+      </button>
+    </div>
+    <div id="insightText" style="font-size:14px;line-height:1.8;color:var(--text-body);min-height:52px;padding:4px 0;">
+      <span style="color:var(--text-muted);">Click Generate Insights to get an AI analysis of your mood patterns.</span>
     </div>
   </div>
 
@@ -467,6 +516,73 @@ async function poll(){
   catch{document.getElementById('statusText').textContent='Connection error\u2026';}
 }
 
+/* AI INSIGHTS */
+async function fetchInsights(){
+  const btn=document.getElementById('insightBtn');
+  const box=document.getElementById('insightText');
+  btn.textContent='\u23f3 Thinking\u2026';
+  btn.disabled=true;
+  box.innerHTML='<span style="color:var(--text-muted);">Analysing your mood patterns\u2026</span>';
+  try{
+    const res=await fetch('/api/insights',{method:'POST'});
+    const data=await res.json();
+    box.textContent='';
+    const text=data.insight;
+    let i=0;
+    const iv=setInterval(()=>{
+      box.textContent+=text[i++];
+      if(i>=text.length) clearInterval(iv);
+    },18);
+  }catch(e){
+    box.innerHTML='<span style="color:var(--text-muted);">Could not load insights. Check your API key.</span>';
+  }
+  btn.textContent='\u2736 Generate Insights';
+  btn.disabled=false;
+}
+
+async function importCSV(input) {
+  const file = input.files[0];
+  if (!file) return;
+  const form = new FormData();
+  form.append('file', file);
+  try {
+    const res = await fetch('/api/import/csv', { method: 'POST', body: form });
+    const data = await res.json();
+    if (data.ok) {
+      showToast(`Imported ${data.imported} entries (${data.skipped} skipped).`);
+      await poll();
+    } else {
+      showToast('Import failed: ' + data.error);
+    }
+  } catch { showToast('Import error.'); }
+  input.value = '';
+}
+
+function exportCSV(scope) {
+  const a = document.createElement('a');
+  if (scope === 'week') {
+    const sun = currentSunday();
+    const from = fmt(sun);
+    const toDate = new Date(sun); toDate.setDate(sun.getDate() + 6);
+    const to = fmt(toDate);
+    a.href = `/api/export/csv?from=${from}&to=${to}`;
+  } else {
+    a.href = '/api/export/csv';
+  }
+  a.target = '_blank';  // opens in new tab instead of triggering download blocker
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+}
+
+async function clearAllEntries() {
+  if (!confirm('Delete all mood entries? This cannot be undone.')) return;
+  await fetch('/api/moods', { method: 'DELETE' });
+  allMoodData = [];
+  updateDashboard([]);
+  showToast('All entries cleared.');
+}
+
 /* TOAST */
 function showToast(msg){const t=document.getElementById('toast');t.textContent=msg;t.classList.add('show');setTimeout(()=>t.classList.remove('show'),2800);}
 
@@ -497,6 +613,144 @@ def api_moods_post():
         entry["source"] = "manual"
     save_entry(entry)
     return jsonify({"ok": True})
+
+@app.route("/api/moods", methods=["DELETE"])
+def api_moods_delete():
+    with open(DATA_FILE, "w") as f:
+        json.dump([], f)
+    return jsonify({"ok": True})
+
+@app.route("/api/insights", methods=["POST"])
+def api_insights():
+    import os, requests
+
+    data = load_data()
+    if not data:
+        return jsonify({"insight": "No mood data yet — start logging to get insights!"})
+
+    recent = data[-50:]
+    summary = "\n".join(
+        f"{e['timestamp'][:16].replace('T',' ')} — {e['mood']} ({e['intensity']}% intensity)"
+        for e in recent
+    )
+
+    hf_token = os.environ.get("HF_TOKEN", "")
+    if not hf_token:
+        return jsonify({"insight": "HF_TOKEN not set. Run: set HF_TOKEN=hf_... in your terminal."})
+
+    prompt = f"""Here is someone's recent mood log from a personal mood tracking device.
+Each entry shows a timestamp, mood (Happy/Sad/Angry/Tired), and intensity (1-100%).
+
+{summary}
+
+Please provide:
+1. A short warm observation about their recent emotional patterns (2-3 sentences)
+2. One specific trend you notice (e.g. time of day, frequency, intensity shifts)
+3. One gentle, actionable suggestion based on the data
+
+Keep the tone conversational, warm, and non-clinical. Under 150 words total."""
+
+    try:
+        r = requests.post(
+            "https://router.huggingface.co/v1/chat/completions",
+            headers={
+                "Authorization": f"Bearer {hf_token}",
+                "Content-Type": "application/json"
+            },
+            json={
+                "model": "meta-llama/Llama-3.1-8B-Instruct",
+                "messages": [
+                    {"role": "user", "content": prompt}
+                ],
+                "max_tokens": 200,
+                "temperature": 0.7
+            },
+            timeout=30
+        )
+
+        if r.status_code != 200:
+            print("HF RESPONSE:", r.text)
+            return jsonify({"insight": "HuggingFace error. Check server console."})
+
+        result = r.json()
+        text = result["choices"][0]["message"]["content"].strip()
+
+        return jsonify({"insight": text})
+
+    except Exception as e:
+        print("HF exception:", e)
+        return jsonify({"insight": "AI insight generation failed."})
+
+@app.route("/api/import/csv", methods=["POST"])
+def api_import_csv():
+    file = request.files.get("file")
+    if not file:
+        return jsonify({"error": "no file"}), 400
+    try:
+        stream = io.StringIO(file.stream.read().decode("utf-8"))
+        reader = csv.DictReader(stream)
+        imported, skipped = 0, 0
+        existing = load_data()
+        existing_ts = {e["timestamp"] for e in existing}
+        for row in reader:
+            ts = row.get("timestamp", "").strip()
+            mood = row.get("mood", "").strip().capitalize()
+            intensity = row.get("intensity", "").strip()
+            if not ts or mood not in ["Happy","Sad","Angry","Tired"] or not intensity:
+                skipped += 1
+                continue
+            if ts in existing_ts:
+                skipped += 1
+                continue
+            existing.append({
+                "timestamp": ts,
+                "mood": mood,
+                "intensity": int(float(intensity)),
+                "source": row.get("source", "import").strip()
+            })
+            existing_ts.add(ts)
+            imported += 1
+        with open(DATA_FILE, "w") as f:
+            json.dump(existing, f, indent=2)
+        return jsonify({"ok": True, "imported": imported, "skipped": skipped})
+    except Exception as e:
+        return jsonify({"error": str(e)}), 500
+
+@app.route("/api/export/csv", methods=["GET"])
+def api_export_csv():
+    data = load_data()
+    from_str = request.args.get("from")
+    to_str = request.args.get("to")
+
+    # replace both filter blocks with these
+    if from_str:
+        try:
+            from_dt = datetime.strptime(from_str, "%Y-%m-%d")
+            data = [e for e in data if datetime.fromisoformat(e["timestamp"].split("+")[0].split("Z")[0]) >= from_dt]
+        except Exception as e:
+            return jsonify({"error": "Invalid 'from' date"}), 400
+
+    if to_str:
+        try:
+            to_dt = datetime.strptime(to_str, "%Y-%m-%d").replace(hour=23, minute=59, second=59)
+            data = [e for e in data if datetime.fromisoformat(e["timestamp"].split("+")[0].split("Z")[0]) <= to_dt]
+        except Exception as e:
+            return jsonify({"error": "Invalid 'to' date"}), 400
+    
+    output = io.StringIO()
+    writer = csv.writer(output)
+    writer.writerow(["timestamp", "date", "time", "mood", "intensity", "source"])
+
+    for entry in data:
+        ts = entry.get("timestamp", "")
+        writer.writerow([
+            ts, ts[:10], ts[11: 19] if len(ts) > 10 else "",
+            entry.get("mood", ""), entry.get("intensity", ""), entry.get("source", "hardware"),
+        ])
+
+    filename = f"moodloop_{datetime.now().strftime('%Y%m%d_%H%M%S')}.csv"
+    return Response(output.getvalue(), mimetype="text/csv",
+                    headers={"Content-Disposition":f'attachment; filename="{filename}"'})
 
 if __name__ == "__main__":
     t = threading.Thread(target=serial_reader, daemon=True)
