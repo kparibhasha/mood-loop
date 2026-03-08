@@ -1,0 +1,736 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>MoodLoop</title>
+<script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+<link href="https://fonts.googleapis.com/css2?family=Fraunces:ital,wght@0,300;0,400;0,600;1,300&family=DM+Sans:wght@300;400;500&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --bg-from:       #c9b8f7;
+    --bg-mid:        #e8d5fb;
+    --bg-to:         #f5f0ff;
+    --glass-bg:      rgba(255, 255, 255, 0.55);
+    --glass-border:  rgba(255, 255, 255, 0.75);
+    --glass-blur:    18px;
+    --glass-shadow:  0 24px 60px rgba(80, 50, 140, 0.15);
+    --text-heading:  #2e2050;
+    --text-body:     #5a4b7a;
+    --text-muted:    #8b7aaa;
+    --color-happy:   #4ade80;
+    --color-sad:     #60a5fa;
+    --color-tired:   #facc15;
+    --color-angry:   #f87171;
+    --radius-card:   22px;
+    --radius-chip:   40px;
+    --font-display:  'Fraunces', Georgia, serif;
+    --font-body:     'DM Sans', sans-serif;
+  }
+
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+  body {
+    font-family: var(--font-body);
+    min-height: 100vh;
+    display: flex;
+    justify-content: center;
+    align-items: flex-start;
+    padding: 40px 20px 60px;
+    background: linear-gradient(135deg, var(--bg-from), var(--bg-mid), var(--bg-to));
+    background-size: 400% 400%;
+    animation: gradientDrift 14s ease infinite;
+    overflow-x: hidden;
+  }
+
+  @keyframes gradientDrift {
+    0%   { background-position: 0% 50%; }
+    50%  { background-position: 100% 50%; }
+    100% { background-position: 0% 50%; }
+  }
+
+  .card {
+    width: 100%;
+    max-width: 860px;
+    background: var(--glass-bg);
+    backdrop-filter: blur(var(--glass-blur));
+    -webkit-backdrop-filter: blur(var(--glass-blur));
+    border: 1.5px solid var(--glass-border);
+    border-radius: var(--radius-card);
+    box-shadow: var(--glass-shadow);
+    padding: 44px 48px 52px;
+    animation: cardIn 0.7s cubic-bezier(0.16, 1, 0.3, 1) both;
+  }
+
+  @keyframes cardIn {
+    from { opacity: 0; transform: translateY(28px); }
+    to   { opacity: 1; transform: translateY(0); }
+  }
+
+  /* HEADER */
+  .header {
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-start;
+    margin-bottom: 32px;
+    flex-wrap: wrap;
+    gap: 16px;
+  }
+
+  .header-left h1 {
+    font-family: var(--font-display);
+    font-size: 38px;
+    font-weight: 600;
+    color: var(--text-heading);
+    letter-spacing: -0.02em;
+    line-height: 1.1;
+  }
+
+  .header-left h1 em {
+    font-style: italic;
+    font-weight: 300;
+    color: var(--text-body);
+  }
+
+  .header-left .subtitle {
+    font-size: 14px;
+    color: var(--text-muted);
+    margin-top: 6px;
+    font-weight: 400;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+  }
+
+  /* LEGEND BADGES — display only, not clickable */
+  .chip-row {
+    display: flex;
+    gap: 8px;
+    flex-wrap: wrap;
+    align-items: center;
+  }
+
+  .chip {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 7px 16px;
+    border-radius: var(--radius-chip);
+    border: 1.5px solid transparent;
+    font-size: 13px;
+    font-weight: 500;
+    font-family: var(--font-body);
+    cursor: default;
+    pointer-events: none;
+    background: rgba(255,255,255,0.5);
+    color: var(--text-body);
+  }
+
+  .chip .dot { width: 9px; height: 9px; border-radius: 50%; flex-shrink: 0; }
+
+  .chip[data-emotion="Happy"] .dot { background: var(--color-happy); }
+  .chip[data-emotion="Sad"]   .dot { background: var(--color-sad); }
+  .chip[data-emotion="Tired"] .dot { background: var(--color-tired); }
+  .chip[data-emotion="Angry"] .dot { background: var(--color-angry); }
+
+  .chip[data-emotion="Happy"] { border-color: var(--color-happy); }
+  .chip[data-emotion="Sad"]   { border-color: var(--color-sad); }
+  .chip[data-emotion="Tired"] { border-color: var(--color-tired); }
+  .chip[data-emotion="Angry"] { border-color: var(--color-angry); }
+
+  /* STAT ROW — dominant only */
+  .stat-row {
+    display: flex;
+    gap: 14px;
+    margin-bottom: 32px;
+  }
+
+  .stat-tile {
+    background: rgba(255,255,255,0.55);
+    border: 1px solid rgba(255,255,255,0.8);
+    border-radius: 14px;
+    padding: 16px 24px;
+    text-align: center;
+    transition: transform 0.2s ease;
+  }
+
+  .stat-tile:hover { transform: translateY(-2px); }
+
+  .stat-tile .stat-label {
+    font-size: 11px;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: var(--text-muted);
+    margin-bottom: 6px;
+  }
+
+  .stat-tile .stat-value {
+    font-family: var(--font-display);
+    font-size: 26px;
+    font-weight: 600;
+    line-height: 1;
+  }
+
+  .stat-tile .stat-sub {
+    font-size: 11px;
+    color: var(--text-muted);
+    margin-top: 4px;
+  }
+
+  /* CHART WRAPPER */
+  .chart-wrapper {
+    position: relative;
+    background: rgba(255,255,255,0.35);
+    border-radius: 14px;
+    padding: 16px 16px 16px;
+    border: 1px solid rgba(255,255,255,0.6);
+  }
+
+  /* WEEK NAV */
+  .week-nav {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 16px;
+    margin-bottom: 14px;
+  }
+
+  .week-label {
+    font-family: var(--font-display);
+    font-size: 15px;
+    font-weight: 400;
+    color: var(--text-heading);
+    letter-spacing: -0.01em;
+    min-width: 230px;
+    text-align: center;
+  }
+
+  .week-label em {
+    font-style: italic;
+    font-weight: 300;
+    color: var(--text-muted);
+  }
+
+  .arrow-btn {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 34px; height: 34px;
+    border-radius: 50%;
+    border: 1.5px solid rgba(167,139,250,0.35);
+    background: rgba(255,255,255,0.6);
+    color: var(--text-body);
+    font-size: 16px;
+    cursor: pointer;
+    transition: all 0.18s ease;
+    line-height: 1;
+  }
+
+  .arrow-btn:hover {
+    background: #a78bfa;
+    color: #fff;
+    border-color: #a78bfa;
+    transform: scale(1.08);
+  }
+
+  .arrow-btn:disabled {
+    opacity: 0.3;
+    cursor: default;
+    pointer-events: none;
+  }
+
+  .chart-wrapper canvas { display: block; }
+
+  /* LOG PANEL */
+  .log-panel {
+    margin-top: 28px;
+    display: grid;
+    grid-template-columns: repeat(2, 1fr);
+    gap: 16px;
+  }
+
+  .log-section h3 {
+    font-size: 12px;
+    text-transform: uppercase;
+    letter-spacing: 0.08em;
+    color: var(--text-muted);
+    margin-bottom: 10px;
+  }
+
+  .log-list {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    max-height: 160px;
+    overflow-y: auto;
+  }
+
+  .log-item {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    background: rgba(255,255,255,0.5);
+    border-radius: 10px;
+    padding: 8px 12px;
+    font-size: 13px;
+    color: var(--text-body);
+    border: 1px solid rgba(255,255,255,0.7);
+  }
+
+  .log-item .log-dot { width: 8px; height: 8px; border-radius: 50%; flex-shrink: 0; }
+  .log-item .log-time { color: var(--text-muted); font-size: 12px; }
+  .log-item .log-bar { flex: 1; height: 4px; border-radius: 2px; background: rgba(0,0,0,0.06); overflow: hidden; }
+  .log-item .log-fill { height: 100%; border-radius: 2px; opacity: 0.7; }
+
+  /* ADD FORM */
+  .add-form {
+    background: rgba(255,255,255,0.45);
+    border: 1px solid rgba(255,255,255,0.7);
+    border-radius: 14px;
+    padding: 20px;
+  }
+
+  .add-form h3 {
+    font-size: 12px;
+    text-transform: uppercase;
+    letter-spacing: 0.08em;
+    color: var(--text-muted);
+    margin-bottom: 14px;
+  }
+
+  .form-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 10px;
+  }
+
+
+
+  .form-group label {
+    display: block;
+    font-size: 11px;
+    color: var(--text-muted);
+    margin-bottom: 5px;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+  }
+
+  .form-group select,
+  .form-group input {
+    width: 100%;
+    padding: 9px 12px;
+    border-radius: 10px;
+    border: 1.5px solid rgba(185,147,255,0.3);
+    background: rgba(255,255,255,0.7);
+    font-family: var(--font-body);
+    font-size: 13px;
+    color: var(--text-heading);
+    outline: none;
+    transition: border-color 0.2s;
+    appearance: none;
+  }
+
+  .form-group select:focus,
+  .form-group input:focus { border-color: #a78bfa; }
+
+  .btn-add {
+    padding: 9px 20px;
+    border-radius: 10px;
+    border: none;
+    background: linear-gradient(135deg, #a78bfa, #c4b5fd);
+    color: #fff;
+    font-family: var(--font-body);
+    font-size: 13px;
+    font-weight: 500;
+    cursor: pointer;
+    transition: all 0.2s ease;
+    white-space: nowrap;
+    grid-column: span 2;
+    margin-top: 2px;
+  }
+
+  .btn-add:hover { transform: translateY(-1px); box-shadow: 0 6px 20px rgba(167,139,250,0.4); }
+  .btn-add:active { transform: translateY(0); }
+
+  .toast {
+    position: fixed;
+    bottom: 28px; right: 28px;
+    background: #2e2050;
+    color: #fff;
+    padding: 12px 20px;
+    border-radius: 12px;
+    font-size: 13px;
+    opacity: 0;
+    transform: translateY(12px);
+    transition: all 0.3s ease;
+    pointer-events: none;
+    z-index: 100;
+  }
+  .toast.show { opacity: 1; transform: translateY(0); }
+
+  @media (max-width: 640px) {
+    .card { padding: 28px 22px 36px; }
+    .log-panel { grid-template-columns: 1fr; }
+    .form-grid { grid-template-columns: 1fr; }
+    .btn-add { grid-column: span 1; }
+  }
+</style>
+</head>
+<body>
+<div class="card">
+
+  <div class="header">
+    <div class="header-left">
+      <h1>Mood<em>Loop</em></h1>
+      <p class="subtitle">Weekly Emotional Composition</p>
+    </div>
+    <div class="chip-row" id="chipRow"></div>
+  </div>
+
+  <div class="stat-row" id="statRow"></div>
+
+  <div class="chart-wrapper">
+    <div class="week-nav">
+      <button class="arrow-btn" id="btnPrev" onclick="shiftWeek(-1)">&#8592;</button>
+      <div class="week-label" id="weekLabel"></div>
+      <button class="arrow-btn" id="btnNext" onclick="shiftWeek(1)">&#8594;</button>
+    </div>
+    <canvas id="emotionChart" height="220"></canvas>
+  </div>
+
+  <div class="log-panel">
+    <div class="log-section">
+      <h3>Logs — <span id="todayLabel">click a bar</span></h3>
+      <div class="log-list" id="logList">
+        <p style="font-size:13px;color:var(--text-muted);padding:8px 0;">Click a day bar to see its logs.</p>
+      </div>
+    </div>
+    <div class="add-form">
+      <h3>Add Entry</h3>
+      <div class="form-grid">
+        <div class="form-group">
+          <label>Day</label>
+          <select id="selDay"></select>
+        </div>
+        <div class="form-group">
+          <label>Emotion</label>
+          <select id="selEmotion"></select>
+        </div>
+        <div class="form-group">
+          <label>Time</label>
+          <input type="time" id="inputTime" value="12:00">
+        </div>
+        <div class="form-group">
+          <label>Intensity (1–5)</label>
+          <input type="number" id="inputIntensity" min="1" max="5" value="2">
+        </div>
+        <button class="btn-add" onclick="addEntry()">+ Add</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="toast" id="toast"></div>
+
+<script>
+/* ============================================================
+   CONFIG
+   ============================================================ */
+const EMOTIONS = {
+  Happy: { color: "#4ade80" },
+  Sad:   { color: "#60a5fa" },
+  Tired: { color: "#facc15" },
+  Angry: { color: "#f87171" },
+};
+
+const DAY_NAMES = ["Sun","Mon","Tue","Wed","Thu","Fri","Sat"];
+
+/* ============================================================
+   DATE HELPERS
+   ============================================================ */
+function getWeekSunday(d) {
+  const c = new Date(d);
+  c.setHours(0,0,0,0);
+  c.setDate(c.getDate() - c.getDay());
+  return c;
+}
+
+function fmt(d) { return d.toISOString().slice(0,10); }
+
+function fmtDisplay(d) {
+  return d.toLocaleDateString('en-US', { month:'short', day:'numeric', year:'numeric' });
+}
+
+function weekDates(sunday) {
+  return Array.from({length:7}, (_,i) => {
+    const d = new Date(sunday);
+    d.setDate(sunday.getDate() + i);
+    return d;
+  });
+}
+
+/* ============================================================
+   DATA STORE
+   allData[weekKey][emotion] = array of 7 day-arrays of {time, intensity}
+   ============================================================ */
+const allData = {};
+
+function ensureWeek(wk) {
+  if (!allData[wk]) {
+    allData[wk] = {};
+    for (const e of Object.keys(EMOTIONS))
+      allData[wk][e] = Array.from({length:7}, ()=>[]);
+  }
+}
+
+/* ---------------------------------------------------------------
+   SEED DATA  ✏️  — edit these logs
+   --------------------------------------------------------------- */
+
+
+/* ============================================================
+   STATE
+   ============================================================ */
+let weekOffset    = 0;
+let selectedDayIdx = null;
+
+function currentSunday() {
+  const base = getWeekSunday(new Date());
+  base.setDate(base.getDate() + weekOffset * 7);
+  return base;
+}
+
+function currentWeekKey() { return fmt(currentSunday()); }
+
+function currentWeekData() {
+  const wk = currentWeekKey();
+  ensureWeek(wk);
+  return allData[wk];
+}
+
+/* ============================================================
+   WEEK NAVIGATION
+   ============================================================ */
+function shiftWeek(delta) {
+  weekOffset += delta;
+  selectedDayIdx = null;
+  document.getElementById('todayLabel').textContent = 'click a bar';
+  document.getElementById('logList').innerHTML =
+    '<p style="font-size:13px;color:var(--text-muted);padding:8px 0;">Click a day bar to see its logs.</p>';
+  refreshAll();
+}
+
+function updateWeekLabel() {
+  const sunday = currentSunday();
+  document.getElementById('weekLabel').innerHTML =
+    `<em>Week of</em> ${fmtDisplay(sunday)}`;
+  document.getElementById('btnNext').disabled = weekOffset >= 0;
+}
+
+/* ============================================================
+   CHART LABELS  — "Sun 3/2/2025"
+   ============================================================ */
+function buildXLabels() {
+  return DAY_NAMES.slice();
+}
+
+function getDailyTotals(emotion) {
+  return currentWeekData()[emotion].map(logs => logs.reduce((s,l)=>s+l.intensity,0));
+}
+
+/* ============================================================
+   LEGEND BADGES — static, no toggle
+   ============================================================ */
+function buildChips() {
+  const row = document.getElementById('chipRow');
+  row.innerHTML = '';
+  for (const e of Object.keys(EMOTIONS)) {
+    const chip = document.createElement('div');
+    chip.className = 'chip';
+    chip.dataset.emotion = e;
+    chip.innerHTML = `<span class="dot"></span>${e}`;
+    row.appendChild(chip);
+  }
+}
+
+/* ============================================================
+   STATS — dominant emotion only
+   ============================================================ */
+function buildStats() {
+  const wd = currentWeekData();
+  const totals = {};
+  for (const e of Object.keys(EMOTIONS))
+    totals[e] = wd[e].flat().reduce((s,l)=>s+l.intensity, 0);
+  const dom = Object.entries(totals).sort((a,b)=>b[1]-a[1])[0][0];
+
+  document.getElementById('statRow').innerHTML = `
+    <div class="stat-tile">
+      <div class="stat-label">Dominant Emotion</div>
+      <div class="stat-value" style="color:${EMOTIONS[dom].color}">${dom}</div>
+      <div class="stat-sub">this week</div>
+    </div>`;
+}
+
+/* ============================================================
+   CHART
+   ============================================================ */
+const ctx = document.getElementById('emotionChart').getContext('2d');
+
+const chart = new Chart(ctx, {
+  type: 'bar',
+  data: {
+    labels: buildXLabels(),
+    datasets: Object.keys(EMOTIONS).map(e => ({
+      label: e,
+      data: getDailyTotals(e),
+      backgroundColor: EMOTIONS[e].color,
+      borderRadius: 0,          // ← unrounded
+      borderSkipped: false,
+    }))
+  },
+  options: {
+    responsive: true,
+    animation: { duration: 600, easing: 'easeOutQuart' },
+    onClick(_, elements) {
+      if (elements.length) showDayLogs(elements[0].index);
+    },
+    plugins: {
+      legend: { display: false },
+      tooltip: {
+        backgroundColor: 'rgba(255,255,255,0.95)',
+        titleColor: '#2e2050',
+        bodyColor: '#5a4b7a',
+        borderColor: '#e0d6f5',
+        borderWidth: 1,
+        padding: 12,
+        callbacks: {
+          title(items) { return items[0].label; },
+          label(ctx) {
+            const emotion = ctx.dataset.label;
+            const dayIdx  = ctx.dataIndex;
+            const logs    = currentWeekData()[emotion][dayIdx];
+            if (!logs || !logs.length) return `${emotion}: no logs`;
+            return [emotion + ':'].concat(logs.map(l => `  ${l.time}  ·  intensity ${l.intensity}`));
+          }
+        }
+      }
+    },
+    scales: {
+      x: {
+        stacked: true,
+        ticks: { color: '#5a4b7a', font: { family: "'DM Sans', sans-serif", size: 12 } },
+        grid: { display: false },
+      },
+      y: {
+        stacked: true,
+        min: 0, max: 12,
+        ticks: { color: '#5a4b7a', stepSize: 2, font: { family: "'DM Sans', sans-serif", size: 11 } },
+        grid: { color: 'rgba(0,0,0,0.04)' },
+        title: { display: true, text: 'Emotional Intensity', color: '#8b7aaa', font: { size: 11 } }
+      }
+    }
+  }
+});
+
+function updateChart() {
+  chart.data.labels = buildXLabels();
+  chart.data.datasets.forEach(ds => {
+    ds.data = getDailyTotals(ds.label);
+  });
+  chart.update();
+}
+
+/* ============================================================
+   DAY LOG LIST
+   ============================================================ */
+function showDayLogs(dayIdx) {
+  selectedDayIdx = dayIdx;
+  const date = weekDates(currentSunday())[dayIdx];
+  const dateStr = date.toLocaleDateString('en-US',
+    { weekday:'short', month:'short', day:'numeric', year:'numeric' });
+  document.getElementById('todayLabel').textContent = dateStr;
+
+  const list = document.getElementById('logList');
+  list.innerHTML = '';
+  const entries = [];
+  for (const e of Object.keys(EMOTIONS))
+    for (const l of currentWeekData()[e][dayIdx])
+      entries.push({ emotion: e, ...l });
+  entries.sort((a,b) => a.time.localeCompare(b.time));
+
+  if (!entries.length) {
+    list.innerHTML = '<p style="font-size:13px;color:var(--text-muted);padding:8px 0;">No logs for this day.</p>';
+    return;
+  }
+  for (const entry of entries) {
+    const item = document.createElement('div');
+    item.className = 'log-item';
+    item.innerHTML = `
+      <span class="log-dot" style="background:${EMOTIONS[entry.emotion].color}"></span>
+      <span style="min-width:56px;font-weight:500">${entry.emotion}</span>
+      <span class="log-time">${entry.time}</span>
+      <span class="log-bar"><span class="log-fill" style="width:${entry.intensity/5*100}%;background:${EMOTIONS[entry.emotion].color}"></span></span>
+      <span style="font-size:12px;color:var(--text-muted)">${entry.intensity}</span>`;
+    list.appendChild(item);
+  }
+}
+
+/* ============================================================
+   ADD ENTRY
+   ============================================================ */
+function buildForm() {
+  const selDay = document.getElementById('selDay');
+  const selEmo = document.getElementById('selEmotion');
+  DAY_NAMES.forEach((d,i) => {
+    const o = document.createElement('option'); o.value = i; o.textContent = d;
+    selDay.appendChild(o);
+  });
+  Object.keys(EMOTIONS).forEach(e => {
+    const o = document.createElement('option'); o.value = e; o.textContent = e;
+    selEmo.appendChild(o);
+  });
+}
+
+function addEntry() {
+  const dayIdx    = parseInt(document.getElementById('selDay').value, 10);
+  const emotion   = document.getElementById('selEmotion').value;
+  const time      = document.getElementById('inputTime').value;
+  const intensity = parseInt(document.getElementById('inputIntensity').value, 10);
+  if (!time || isNaN(intensity) || intensity < 1 || intensity > 5) {
+    showToast('Please fill in all fields (intensity 1–5).'); return;
+  }
+  const wd = currentWeekData();
+  wd[emotion][dayIdx].push({ time, intensity });
+  wd[emotion][dayIdx].sort((a,b) => a.time.localeCompare(b.time));
+  refreshAll();
+  if (selectedDayIdx === dayIdx) showDayLogs(dayIdx);
+  showToast(`Added ${emotion} · ${time} · intensity ${intensity} on ${DAY_NAMES[dayIdx]}`);
+}
+
+/* ============================================================
+   TOAST
+   ============================================================ */
+function showToast(msg) {
+  const t = document.getElementById('toast');
+  t.textContent = msg;
+  t.classList.add('show');
+  setTimeout(() => t.classList.remove('show'), 2800);
+}
+
+/* ============================================================
+   REFRESH ALL
+   ============================================================ */
+function refreshAll() {
+  updateWeekLabel();
+  buildStats();
+  updateChart();
+}
+
+/* ============================================================
+   INIT
+   ============================================================ */
+buildChips();
+buildForm();
+refreshAll();
+</script>
+</body>
+</html>
